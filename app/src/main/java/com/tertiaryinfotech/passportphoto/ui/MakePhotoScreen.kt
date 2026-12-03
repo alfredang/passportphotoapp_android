@@ -37,6 +37,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -74,13 +76,20 @@ fun MakePhotoScreen() {
     var isProcessing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showCamera by remember { mutableStateOf(false) }
+    val prefs = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
+    /** Off = keep the photo's own background (e.g. already taken against a white wall). */
+    var replaceBackground by remember { mutableStateOf(prefs.getBoolean(KEY_REPLACE_BG, true)) }
+    fun setReplaceBackground(value: Boolean) {
+        replaceBackground = value
+        prefs.edit().putBoolean(KEY_REPLACE_BG, value).apply()
+    }
 
     fun process(bitmap: Bitmap, withSpec: PhotoSpec) {
         isProcessing = true
         errorMessage = null
         scope.launch {
             try {
-                resultBitmap = processor.process(bitmap, withSpec)
+                resultBitmap = processor.process(bitmap, withSpec, replaceBackground)
             } catch (e: Exception) {
                 errorMessage = e.message ?: "Something went wrong. Try another photo."
             }
@@ -125,6 +134,11 @@ fun MakePhotoScreen() {
                 spec = newSpec
                 sourceBitmap?.let { process(it, newSpec) }
             },
+            replaceBackground = replaceBackground,
+            onChangeBackground = { replace ->
+                setReplaceBackground(replace)
+                sourceBitmap?.let { process(it, spec) }
+            },
             onRetake = {
                 sourceBitmap = null
                 resultBitmap = null
@@ -155,6 +169,7 @@ fun MakePhotoScreen() {
             ) {
                 HeroCard()
                 CountryPicker(spec = spec, onSelect = { spec = it })
+                BackgroundToggle(replaceBackground, onChange = { setReplaceBackground(it) })
                 ActionButtons(
                     onTakeSelfie = { showCamera = true },
                     onPickLibrary = {
@@ -205,7 +220,7 @@ private fun HeroCard() {
                 textAlign = TextAlign.Center,
             )
             Text(
-                "Take a selfie and we'll remove the background, clean up distractions, and crop it to an official size — all on your device.",
+                "Take a selfie and we'll remove the background, crop it to an official size, and lay it out on a 4×6 print — all on your device.",
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -260,6 +275,39 @@ fun CountryPicker(spec: PhotoSpec, onSelect: (PhotoSpec) -> Unit, compact: Boole
                     )
                 }
             }
+        }
+    }
+}
+
+private const val KEY_REPLACE_BG = "replaceBackground"
+
+/** "Replace background with white" switch, shared by the start and result screens. */
+@Composable
+fun BackgroundToggle(replaceBackground: Boolean, onChange: (Boolean) -> Unit) {
+    Card(
+        shape = Brand.ButtonShape,
+        colors = CardDefaults.cardColors(containerColor = Brand.Surface),
+        modifier = Modifier.fillMaxWidth().clickable { onChange(!replaceBackground) },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Replace background with white", fontWeight = FontWeight.Medium)
+                Text(
+                    if (replaceBackground) "Removes the background and puts you on plain white."
+                    else "Keeps your photo's own background. Use this if it is already plain white.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = replaceBackground,
+                onCheckedChange = onChange,
+                colors = SwitchDefaults.colors(checkedTrackColor = Brand.Accent),
+            )
         }
     }
 }

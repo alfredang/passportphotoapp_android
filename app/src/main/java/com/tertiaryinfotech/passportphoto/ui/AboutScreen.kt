@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.sp
 import com.tertiaryinfotech.passportphoto.BuildConfig
 
 private const val DEVELOPER_URL = "https://www.tertiaryinfotech.com"
-private const val PRIVACY_URL = "https://github.com/alfredang/passportphotoapp_android/blob/main/PRIVACY.md"
+private const val PRIVACY_URL = "https://www.tertiaryinfotech.com/privacy"
+private const val TERMS_URL = "https://www.tertiaryinfotech.com/terms"
 
 /** About tab: app info, developer, privacy, and version (house style). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -123,6 +124,13 @@ fun AboutScreen() {
                         fontWeight = FontWeight.Medium,
                         textDecoration = TextDecoration.Underline,
                         modifier = Modifier.clickable { uri.openUri(PRIVACY_URL) },
+                    )
+                    Text(
+                        "View Terms of Use",
+                        color = Brand.Accent,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable { uri.openUri(TERMS_URL) },
                     )
                 }
             }

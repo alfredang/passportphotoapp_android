@@ -24,6 +24,8 @@ The Android sibling of the iOS app [Tertiary Passport Photo](https://apps.apple.
 - **Face-aware cropping** that sizes and positions your head to official specifications (head height & eye line), using ML Kit face detection with real eye landmarks.
 - **Per-country sizes** — pick your country (🇸🇬 Singapore by default) and the photo is cropped to that country's official passport dimensions.
 - **300 DPI print-ready output** rendered at the exact pixel dimensions each authority expects (DPI stamped in EXIF).
+- **4×6 inch print sheet** — lay out 1 to 6 photos (2 by default) on a standard 4×6 print, with spacing and dashed cutting guides.
+- **Keep your own background** — switch off "Replace background with white" when your photo is already on a plain white wall; it is only cropped and sized.
 - **Save to Gallery or Share** directly from the app.
 - **Feedback & About tabs** — message us on WhatsApp, view app/developer info.
 - **Privacy first** — every image is processed on-device. Nothing is uploaded.

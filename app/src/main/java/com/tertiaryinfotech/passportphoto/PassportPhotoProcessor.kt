@@ -27,15 +27,43 @@ class ProcessingException(message: String) : Exception(message)
  * 2. Composites the person onto a pure white background.
  * 3. Crops & scales around the detected face to the chosen spec at 300 DPI.
  *
+ * With replaceBackground off, steps 1–2 are skipped and the original pixels are kept
+ * (for photos already taken against a plain white wall).
+ *
  * Everything runs on-device; nothing is uploaded.
  */
 class PassportPhotoProcessor {
 
-    suspend fun process(source: Bitmap, spec: PhotoSpec): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun process(
+        source: Bitmap,
+        spec: PhotoSpec,
+        replaceBackground: Boolean = true,
+    ): Bitmap = withContext(Dispatchers.Default) {
         val input = downscaleIfNeeded(source, MAX_DIMENSION)
+        if (!replaceBackground) {
+            // Keep the original background: crop and scale only.
+            val cropRect = clampedInside(faceAwareCropRect(input, spec), input.width, input.height)
+            return@withContext renderFinal(input, cropRect, spec)
+        }
         val composited = removeBackground(input)
         val cropRect = faceAwareCropRect(input, spec)
         renderFinal(composited, cropRect, spec)
+    }
+
+    /**
+     * Shifts the crop so it stays inside the photo (no white bars over the original background).
+     * A crop larger than the photo is left as is.
+     */
+    private fun clampedInside(rect: RectF, width: Int, height: Int): RectF {
+        var dx = 0f
+        var dy = 0f
+        if (rect.width() <= width) {
+            dx = rect.left.coerceIn(0f, width - rect.width()) - rect.left
+        }
+        if (rect.height() <= height) {
+            dy = rect.top.coerceIn(0f, height - rect.height()) - rect.top
+        }
+        return RectF(rect.left + dx, rect.top + dy, rect.right + dx, rect.bottom + dy)
     }
 
     /** Segments the person and composites them over a pure white background. */
