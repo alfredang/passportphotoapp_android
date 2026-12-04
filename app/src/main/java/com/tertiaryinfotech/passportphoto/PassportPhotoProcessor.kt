@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
@@ -28,7 +27,10 @@ class ProcessingException(message: String) : Exception(message)
  * 3. Crops & scales around the detected face to the chosen spec at 300 DPI.
  *
  * With replaceBackground off, steps 1–2 are skipped and the original pixels are kept
- * (for photos already taken against a plain white wall).
+ * (for photos already taken against a plain white wall, and for countries such as the US,
+ * UK and Singapore that do not accept digitally altered photos).
+ *
+ * Every result carries a photo check (pose, expression, framing, lighting, background).
  *
  * Everything runs on-device; nothing is uploaded.
  */
@@ -38,16 +40,23 @@ class PassportPhotoProcessor {
         source: Bitmap,
         spec: PhotoSpec,
         replaceBackground: Boolean = true,
-    ): Bitmap = withContext(Dispatchers.Default) {
+    ): ProcessedPhoto = withContext(Dispatchers.Default) {
         val input = downscaleIfNeeded(source, MAX_DIMENSION)
+        // Face, pose and expression: used for the crop and for the photo check.
+        val face = detectFace(input)
+        val cropRect = faceAwareCropRect(face, input, spec)
         if (!replaceBackground) {
-            // Keep the original background: crop and scale only.
-            val cropRect = clampedInside(faceAwareCropRect(input, spec), input.width, input.height)
-            return@withContext renderFinal(input, cropRect, spec)
+            // Keep the original background: crop and scale only (no digital edits).
+            val placed = clampedInside(cropRect, input.width, input.height)
+            val photo = renderFinal(input, placed, spec)
+            return@withContext ProcessedPhoto(
+                photo,
+                PhotoChecker.checks(face, input, photo, spec, false, cropRect, placed),
+            )
         }
         val composited = removeBackground(input)
-        val cropRect = faceAwareCropRect(input, spec)
-        renderFinal(composited, cropRect, spec)
+        val photo = renderFinal(composited, cropRect, spec)
+        ProcessedPhoto(photo, PhotoChecker.checks(face, input, photo, spec, true, cropRect, cropRect))
     }
 
     /**
@@ -111,25 +120,42 @@ class PassportPhotoProcessor {
         return out
     }
 
-    /** Computes the crop rectangle in top-left pixel coordinates from face geometry. */
-    private suspend fun faceAwareCropRect(bitmap: Bitmap, spec: PhotoSpec): RectF {
+    /** Finds the largest face with its pose, eye line and expression. */
+    private suspend fun detectFace(bitmap: Bitmap): FaceInfo {
         val detector = FaceDetection.getClient(
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
                 .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
                 .build()
         )
-        val face = try {
+        val faces = try {
             detector.process(InputImage.fromBitmap(bitmap, 0)).await()
-                .maxByOrNull { it.boundingBox.width().toLong() * it.boundingBox.height() }
         } catch (e: Exception) {
-            null
+            emptyList()
         } finally {
             detector.close()
         }
-            ?: return centeredCrop(bitmap.width, bitmap.height, spec)
+        val face = faces.maxByOrNull { it.boundingBox.width().toLong() * it.boundingBox.height() }
+            ?: return FaceInfo(faceCount = 0)
+        val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
+        val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
+        val eyesOpen = listOfNotNull(face.leftEyeOpenProbability, face.rightEyeOpenProbability)
+        return FaceInfo(
+            faceCount = faces.size,
+            faceRect = RectF(face.boundingBox),
+            eyeY = if (leftEye != null && rightEye != null) (leftEye.y + rightEye.y) / 2.0 else null,
+            rollDegrees = face.headEulerAngleZ.toDouble(),
+            yawDegrees = face.headEulerAngleY.toDouble(),
+            pitchDegrees = face.headEulerAngleX.toDouble(),
+            eyesOpen = if (eyesOpen.size == 2) eyesOpen.min() else null,
+            smiling = face.smilingProbability,
+        )
+    }
 
-        val bb: Rect = face.boundingBox
+    /** Computes the crop rectangle in top-left pixel coordinates from face geometry. */
+    private fun faceAwareCropRect(face: FaceInfo, bitmap: Bitmap, spec: PhotoSpec): RectF {
+        val bb = face.faceRect ?: return centeredCrop(bitmap.width, bitmap.height, spec)
 
         // ML Kit's box covers roughly forehead → below chin; extend to approximate crown → chin.
         val headHeight = bb.height() * 1.35
@@ -137,14 +163,8 @@ class PassportPhotoProcessor {
         val cropWidth = cropHeight * spec.aspectRatio
 
         // Prefer real eye landmarks for the eye line; fall back to a fraction of the face box.
-        val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
-        val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
-        val eyeY = if (leftEye != null && rightEye != null) {
-            (leftEye.y + rightEye.y) / 2.0
-        } else {
-            bb.top + bb.height() * 0.42
-        }
-        val faceCenterX = bb.exactCenterX().toDouble()
+        val eyeY = face.eyeY ?: (bb.top + bb.height() * 0.42)
+        val faceCenterX = bb.centerX().toDouble()
 
         val cropTop = eyeY - cropHeight * (1 - spec.eyeLineFromBottom)
         val cropLeft = faceCenterX - cropWidth / 2

@@ -14,6 +14,9 @@ object Brand {
     val Surface = Color(0xFFFFFFFF)
     val PrimaryText = Color(0xFF1C1C1E)
     val SecondaryText = Color(0xFF6C6C70)
+    val Pass = Color(0xFF2E9E4F)
+    val Warning = Color(0xFFE07800)
+    val Fail = Color(0xFFD93025)
 
     val CardShape = RoundedCornerShape(16.dp)
     val ButtonShape = RoundedCornerShape(14.dp)

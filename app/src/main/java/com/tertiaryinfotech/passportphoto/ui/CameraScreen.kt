@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Close
@@ -48,10 +50,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.tertiaryinfotech.passportphoto.CaptureGuidance
+import com.tertiaryinfotech.passportphoto.LiveFaceCoach
+import java.util.concurrent.Executors
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -88,6 +99,23 @@ fun CameraScreen(
             .build()
     }
     val previewView = remember { PreviewView(context) }
+
+    // Live pose coaching from preview frames (on-device, frames are not stored).
+    var guidance by remember { mutableStateOf(CaptureGuidance.INITIAL) }
+    val faceDetector = remember {
+        FaceDetection.getClient(
+            FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .build()
+        )
+    }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val analysis = remember {
+        ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+            .also { it.setAnalyzer(analysisExecutor, LiveFaceCoach(faceDetector) { g -> guidance = g }) }
+    }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
@@ -114,20 +142,31 @@ fun CameraScreen(
         }
         try {
             provider.unbindAll()
-            provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
+            try {
+                provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture, analysis)
+            } catch (_: Exception) {
+                // Some devices cannot run three use cases at once: drop the live coach.
+                provider.unbindAll()
+                provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
+            }
         } catch (_: Exception) {
             // Device without the requested lens; fall back to whatever binds.
         }
     }
 
     DisposableEffect(Unit) {
-        onDispose { cameraProvider?.unbindAll() }
+        onDispose {
+            cameraProvider?.unbindAll()
+            analysis.clearAnalyzer()
+            analysisExecutor.shutdown()
+            faceDetector.close()
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (hasPermission) {
             AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-            OvalGuide()
+            OvalGuide(ready = guidance.ready)
         } else {
             Column(
                 Modifier.fillMaxSize().padding(32.dp),
@@ -171,9 +210,17 @@ fun CameraScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                "Position your head inside the oval",
+                if (hasPermission) guidance.message else "Position your head inside the oval",
                 color = Color.White,
                 textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .background(
+                        if (guidance.ready) Brand.Pass.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.45f),
+                        RoundedCornerShape(50),
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (hasPermission) {
                 ShutterButton {
@@ -214,16 +261,16 @@ private fun ShutterButton(onClick: () -> Unit) {
 
 /** Dimmed overlay with a clear oval where the head should go. */
 @Composable
-private fun OvalGuide() {
+private fun OvalGuide(ready: Boolean) {
     Canvas(Modifier.fillMaxSize()) {
         val ovalWidth = size.width * 0.62f
         val ovalHeight = ovalWidth * 1.3f
         val topLeft = Offset((size.width - ovalWidth) / 2, size.height * 0.18f)
         drawOval(
-            color = Color.White,
+            color = if (ready) Brand.Pass else Color.White,
             topLeft = topLeft,
             size = Size(ovalWidth, ovalHeight),
-            style = Stroke(width = 3.dp.toPx()),
+            style = Stroke(width = if (ready) 5.dp.toPx() else 3.dp.toPx()),
         )
     }
 }

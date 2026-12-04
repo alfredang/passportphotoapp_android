@@ -22,9 +22,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Portrait
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,8 +41,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,12 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tertiaryinfotech.passportphoto.ImageIO
 import com.tertiaryinfotech.passportphoto.PassportPhotoProcessor
 import com.tertiaryinfotech.passportphoto.PhotoSpec
+import com.tertiaryinfotech.passportphoto.ProcessedPhoto
 import kotlinx.coroutines.launch
 
 /** The main passport-photo creation flow. */
@@ -71,17 +69,19 @@ fun MakePhotoScreen() {
     val processor = remember { PassportPhotoProcessor() }
 
     var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var resultBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var result by remember { mutableStateOf<ProcessedPhoto?>(null) }
     var spec by remember { mutableStateOf(PhotoSpec.DEFAULT) }
     var isProcessing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showCamera by remember { mutableStateOf(false) }
-    val prefs = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
-    /** Off = keep the photo's own background (e.g. already taken against a white wall). */
-    var replaceBackground by remember { mutableStateOf(prefs.getBoolean(KEY_REPLACE_BG, true)) }
-    fun setReplaceBackground(value: Boolean) {
-        replaceBackground = value
-        prefs.edit().putBoolean(KEY_REPLACE_BG, value).apply()
+    /**
+     * Off = keep the photo's own background, with no digital edits. Defaults to the country's
+     * rule: off for countries that reject altered photos (US, UK, Singapore...).
+     */
+    var replaceBackground by remember { mutableStateOf(PhotoSpec.DEFAULT.allowsBackgroundReplacement) }
+    fun selectSpec(newSpec: PhotoSpec) {
+        spec = newSpec
+        replaceBackground = newSpec.allowsBackgroundReplacement
     }
 
     fun process(bitmap: Bitmap, withSpec: PhotoSpec) {
@@ -89,7 +89,7 @@ fun MakePhotoScreen() {
         errorMessage = null
         scope.launch {
             try {
-                resultBitmap = processor.process(bitmap, withSpec, replaceBackground)
+                result = processor.process(bitmap, withSpec, replaceBackground)
             } catch (e: Exception) {
                 errorMessage = e.message ?: "Something went wrong. Try another photo."
             }
@@ -125,40 +125,31 @@ fun MakePhotoScreen() {
         return
     }
 
-    val result = resultBitmap
-    if (result != null) {
+    val current = result
+    if (current != null) {
         ResultScreen(
-            image = result,
+            image = current.bitmap,
+            checks = current.checks,
             spec = spec,
             onChangeSpec = { newSpec ->
-                spec = newSpec
+                selectSpec(newSpec)
                 sourceBitmap?.let { process(it, newSpec) }
             },
             replaceBackground = replaceBackground,
             onChangeBackground = { replace ->
-                setReplaceBackground(replace)
+                replaceBackground = replace
                 sourceBitmap?.let { process(it, spec) }
             },
             onRetake = {
                 sourceBitmap = null
-                resultBitmap = null
+                result = null
             },
             isProcessing = isProcessing,
         )
         return
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Passport Photo", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             Column(
                 Modifier
@@ -167,9 +158,9 @@ fun MakePhotoScreen() {
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                HeroCard()
-                CountryPicker(spec = spec, onSelect = { spec = it })
-                BackgroundToggle(replaceBackground, onChange = { setReplaceBackground(it) })
+                HeroBanner()
+                CountryPicker(spec = spec, onSelect = { selectSpec(it) })
+                BackgroundToggle(replaceBackground, spec, onChange = { replaceBackground = it })
                 ActionButtons(
                     onTakeSelfie = { showCamera = true },
                     onPickLibrary = {
@@ -196,36 +187,6 @@ fun MakePhotoScreen() {
                 TextButton(onClick = { errorMessage = null }) { Text("OK") }
             },
         )
-    }
-}
-
-@Composable
-private fun HeroCard() {
-    Card(shape = Brand.CardShape, colors = CardDefaults.cardColors(containerColor = Brand.Surface)) {
-        Column(
-            Modifier.fillMaxWidth().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                Icons.Filled.Portrait,
-                contentDescription = null,
-                tint = Brand.Accent,
-                modifier = Modifier.size(56.dp),
-            )
-            Text(
-                "Studio-quality passport photos",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                "Take a selfie and we'll remove the background, crop it to an official size, and lay it out on a 4×6 print — all on your device.",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
     }
 }
 
@@ -279,35 +240,54 @@ fun CountryPicker(spec: PhotoSpec, onSelect: (PhotoSpec) -> Unit, compact: Boole
     }
 }
 
-private const val KEY_REPLACE_BG = "replaceBackground"
-
-/** "Replace background with white" switch, shared by the start and result screens. */
+/**
+ * "Replace background with white" switch, shared by the start and result screens.
+ * It defaults to the country's rule and warns when the country rejects altered photos.
+ */
 @Composable
-fun BackgroundToggle(replaceBackground: Boolean, onChange: (Boolean) -> Unit) {
+fun BackgroundToggle(replaceBackground: Boolean, spec: PhotoSpec, onChange: (Boolean) -> Unit) {
     Card(
         shape = Brand.ButtonShape,
         colors = CardDefaults.cardColors(containerColor = Brand.Surface),
         modifier = Modifier.fillMaxWidth().clickable { onChange(!replaceBackground) },
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Replace background with white", fontWeight = FontWeight.Medium)
-                Text(
-                    if (replaceBackground) "Removes the background and puts you on plain white."
-                    else "Keeps your photo's own background. Use this if it is already plain white.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Replace background with white", fontWeight = FontWeight.Medium)
+                    Text(
+                        if (replaceBackground) "Removes the background and puts you on plain white."
+                        else "No digital edits: your photo is only cropped and resized. " +
+                            "Take it against a ${spec.backgroundRule} wall.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = replaceBackground,
+                    onCheckedChange = onChange,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Brand.Accent),
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = replaceBackground,
-                onCheckedChange = onChange,
-                colors = SwitchDefaults.colors(checkedTrackColor = Brand.Accent),
-            )
+            if (replaceBackground && !spec.allowsBackgroundReplacement) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = Brand.Warning,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "${spec.country} does not accept digitally altered photos. " +
+                            "An edited background may be rejected.",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Brand.Warning,
+                    )
+                }
+            }
         }
     }
 }
@@ -347,6 +327,7 @@ private fun TipsCard() {
             Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Tip("Stand in front of a plain white or light wall")
             Tip("Face the camera with a neutral expression")
             Tip("Use even lighting and avoid shadows")
             Tip("Keep your whole head and shoulders in frame")

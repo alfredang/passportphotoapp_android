@@ -3,6 +3,17 @@
 All notable changes to the Passport Photo Android app are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com).
 
+## [1.2.0] — 2026-12-04 · versionCode 3
+
+### Added
+- Photo check on every result: one face, head level and facing the camera, eyes open and neutral expression, head size and position, even lighting, and a plain, light background. Each line shows pass, warning or fix, with what to change.
+- Live camera coach: a one-line hint (move closer, center your face, keep your head level, look straight at the camera) and a green oval when the pose is right.
+- Per-country edit rules. Singapore, US, UK, EU, Australia and Canada do not accept digitally altered photos, so for these countries the background is kept as taken (only cropped and resized) and the app warns if you turn background replacement on. India, China, Japan and Malaysia still replace the background with white by default.
+- Link to the official photo rules for Singapore, the US and the UK.
+
+### Changed
+- New home screen banner with a sample passport photo and tagline, in place of the title bar.
+
 ## [1.1.0] — 2026-12-03 · versionCode 2
 
 ### Added

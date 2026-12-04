@@ -2,6 +2,9 @@ package com.tertiaryinfotech.passportphoto.ui
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
@@ -45,11 +50,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tertiaryinfotech.passportphoto.ImageIO
+import com.tertiaryinfotech.passportphoto.PhotoCheck
 import com.tertiaryinfotech.passportphoto.PhotoSpec
 import com.tertiaryinfotech.passportphoto.PrintSheet
 import kotlinx.coroutines.launch
@@ -59,6 +67,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ResultScreen(
     image: Bitmap,
+    checks: List<PhotoCheck>,
     spec: PhotoSpec,
     onChangeSpec: (PhotoSpec) -> Unit,
     replaceBackground: Boolean,
@@ -134,6 +143,8 @@ fun ResultScreen(
                     }
                 }
 
+                CheckCard(checks, spec)
+
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         listOf("Single photo" to false, "4×6 print" to true).forEachIndexed { i, (label, sheet) ->
@@ -172,7 +183,7 @@ fun ResultScreen(
                     CountryPicker(spec = spec, onSelect = onChangeSpec, compact = true)
                 }
 
-                BackgroundToggle(replaceBackground, onChange = onChangeBackground)
+                BackgroundToggle(replaceBackground, spec, onChange = onChangeBackground)
 
                 Column(
                     Modifier.fillMaxWidth(),
@@ -253,6 +264,71 @@ fun ResultScreen(
             }
         }
     }
+}
+
+/** The photo check: pass / warn / fail lines with a one-line verdict. */
+@Composable
+private fun CheckCard(checks: List<PhotoCheck>, spec: PhotoSpec) {
+    if (checks.isEmpty()) return
+    val uriHandler = LocalUriHandler.current
+    val worst = checks.maxOf { it.status }
+    Card(
+        shape = Brand.CardShape,
+        colors = CardDefaults.cardColors(containerColor = Brand.Surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusIcon(worst)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when (worst) {
+                        PhotoCheck.Status.PASS -> "Photo check passed"
+                        PhotoCheck.Status.WARN -> "Check these before you print"
+                        PhotoCheck.Status.FAIL -> "Fix these before you use this photo"
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                )
+            }
+            checks.forEach { check ->
+                Row(verticalAlignment = Alignment.Top, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                    StatusIcon(check.status)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(check.title, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        if (check.detail.isNotEmpty()) {
+                            Text(check.detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            Text(
+                "These automatic checks are a guide. The passport office makes the final decision.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            spec.rulesUrl?.let { url ->
+                Text(
+                    "Official ${spec.country} photo rules",
+                    color = Brand.Accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable { uriHandler.openUri(url) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusIcon(status: PhotoCheck.Status) {
+    val (icon, tint, label) = when (status) {
+        PhotoCheck.Status.PASS -> Triple(Icons.Filled.CheckCircle, Brand.Pass, "Passed")
+        PhotoCheck.Status.WARN -> Triple(Icons.Filled.Warning, Brand.Warning, "Warning")
+        PhotoCheck.Status.FAIL -> Triple(Icons.Filled.Cancel, Brand.Fail, "Failed")
+    }
+    Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
 }
 
 private sealed class SaveState {
