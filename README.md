@@ -115,14 +115,15 @@ passportphotoapp_android/
 │           ├── MainActivity.kt          # App entry point
 │           ├── PhotoSpec.kt             # Per-country size specifications
 │           ├── PassportPhotoProcessor.kt# ML Kit segmentation + crop engine
+│           ├── PrintSheet.kt            # 4×6 in print-sheet layout and rendering
 │           ├── ImageIO.kt               # Decode / save (300 DPI) / share helpers
 │           └── ui/
 │               ├── RootScreen.kt        # Bottom nav: Photo · Feedback · About
-│               ├── MakePhotoScreen.kt   # Main flow: hero, country picker, actions
+│               ├── MakePhotoScreen.kt   # Main flow: hero, country picker, background switch, actions
 │               ├── CameraScreen.kt      # CameraX capture + oval guide
-│               ├── ResultScreen.kt      # Preview, save & share
+│               ├── ResultScreen.kt      # Preview, single photo / 4×6 print, save & share
 │               ├── FeedbackScreen.kt    # Feedback tab (WhatsApp)
-│               ├── AboutScreen.kt       # About tab (app + developer info)
+│               ├── AboutScreen.kt       # About tab (app info, privacy policy & terms links)
 │               └── Theme.kt             # Design tokens (Material 3)
 ├── gradle/libs.versions.toml            # Version catalog
 ├── CHANGELOG.md                         # Release notes (source of truth for Play)
@@ -131,7 +132,7 @@ passportphotoapp_android/
 
 ## 🔒 Privacy
 
-Passport Photo never sends your images anywhere. Capture, background removal, cropping, and export all happen locally on your device. See [PRIVACY.md](PRIVACY.md).
+Passport Photo never sends your images anywhere. Capture, background removal, cropping, and export all happen locally on your device. See [PRIVACY.md](PRIVACY.md) and the Tertiary Infotech [privacy policy](https://www.tertiaryinfotech.com/privacy) and [terms](https://www.tertiaryinfotech.com/terms).
 
 ## 🍎 iOS Version
 
